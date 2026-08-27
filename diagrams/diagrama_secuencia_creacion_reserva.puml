@@ -1,0 +1,91 @@
+@startuml diagrama_secuencia_creacion_reserva
+title Diagrama de Secuencia - Crear Reserva (POST /reservas/) con validaciones y errores
+
+actor Cliente
+participant "Controlador\n(ReservaController)" as Controlador
+participant "Servicio\n(ReservaService)" as Servicio
+participant "VueloRepository" as RepoVuelo
+participant "HotelRepository" as RepoHotel
+participant "DisponibilidadVueloStrategy" as StratVuelo
+participant "DisponibilidadHotelStrategy" as StratHotel
+participant "ReservaRepository" as RepoReserva
+participant "EmailNotificacionAdapter" as Adapter
+participant "EmailProviderExterno" as ProveedorExterno
+database "PostgreSQL" as BD
+
+Cliente -> Controlador : POST /reservas/ (ReservaCreateDTO)
+activate Controlador
+
+Controlador -> Servicio : crear(dto)
+activate Servicio
+
+Servicio -> RepoVuelo : obtener_por_numero(dto.numero_vuelo)
+RepoVuelo -> BD : SELECT * FROM vuelos WHERE numero_vuelo = ?
+BD --> RepoVuelo : vuelo | vacío
+RepoVuelo --> Servicio : Vuelo | None
+
+alt Vuelo no existe
+    Servicio --> Controlador : raise HTTPException(404, "Vuelo no encontrado")
+    Controlador --> Cliente : 404 Not Found
+else Vuelo existe
+    Servicio -> RepoHotel : obtener_por_nombre(dto.nombre_hotel)
+    RepoHotel -> BD : SELECT * FROM hoteles WHERE nombre = ?
+    BD --> RepoHotel : hotel | vacío
+    RepoHotel --> Servicio : Hotel | None
+
+    alt Hotel no existe
+        Servicio --> Controlador : raise HTTPException(404, "Hotel no encontrado")
+        Controlador --> Cliente : 404 Not Found
+    else Hotel existe
+        note over Servicio, StratVuelo
+            Patrón Strategy: se delega la validación
+            de disponibilidad sin acoplar el servicio
+            a la lógica específica de cada entidad.
+        end note
+
+        Servicio -> StratVuelo : esta_disponible(numero_vuelo, fechas, num_personas)
+        StratVuelo -> RepoVuelo : obtener_por_numero(numero_vuelo)
+        RepoVuelo --> StratVuelo : Vuelo
+        StratVuelo --> Servicio : bool (estado activo y capacidad suficiente)
+
+        alt Vuelo sin disponibilidad
+            Servicio --> Controlador : raise HTTPException(409, "El vuelo no tiene disponibilidad")
+            Controlador --> Cliente : 409 Conflict
+        else Vuelo disponible
+            Servicio -> StratHotel : esta_disponible(nombre_hotel, fechas, num_personas)
+            StratHotel -> RepoReserva : obtener_por_hotel_en_rango(nombre_hotel, fecha_inicio, fecha_fin)
+            RepoReserva -> BD : SELECT reservas cruzadas en ese rango
+            BD --> RepoReserva : lista de reservas
+            RepoReserva --> StratHotel : List<Reserva>
+            StratHotel --> Servicio : bool (true si la lista está vacía)
+
+            alt Hotel sin disponibilidad
+                Servicio --> Controlador : raise HTTPException(409, "El hotel no tiene disponibilidad")
+                Controlador --> Cliente : 409 Conflict
+            else Hotel disponible
+                Servicio -> RepoReserva : crear(dto)
+                RepoReserva -> BD : INSERT INTO reservas (...)
+                BD --> RepoReserva : reserva creada
+                RepoReserva --> Servicio : Reserva
+
+                note over Servicio, ProveedorExterno
+                    Patrón Adapter: el servicio solo conoce
+                    NotificacionService; no sabe que por
+                    debajo se está usando un SDK externo.
+                end note
+
+                Servicio -> Adapter : enviar(correo_hotel, asunto, mensaje)
+                Adapter -> ProveedorExterno : send_email(to_address, subject_line, html_body)
+                ProveedorExterno --> Adapter : {"status": "sent"}
+                Adapter --> Servicio : true
+
+                Servicio --> Controlador : Reserva
+                deactivate Servicio
+                Controlador --> Cliente : 201 Created\nReservaResponseDTO
+                deactivate Controlador
+            end
+        end
+    end
+end
+
+@enduml

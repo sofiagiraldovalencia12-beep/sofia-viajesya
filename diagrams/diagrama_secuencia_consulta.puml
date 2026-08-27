@@ -1,0 +1,37 @@
+@startuml diagrama_secuencia_consulta_reserva
+title Diagrama de Secuencia - Consultar Reserva por Código (GET /reservas/{codigo})
+
+actor Cliente
+participant "Controlador\n(ReservaController)" as Controlador
+participant "Servicio\n(ReservaService)" as Servicio
+participant "Repositorio\n(ReservaRepository)" as Repositorio
+database "PostgreSQL" as BD
+
+Cliente -> Controlador : GET /reservas/{codigo}
+activate Controlador
+
+Controlador -> Servicio : obtener_por_codigo(codigo)
+activate Servicio
+
+Servicio -> Repositorio : obtener_por_codigo(codigo)
+activate Repositorio
+
+Repositorio -> BD : SELECT * FROM reservas WHERE codigo = ?
+activate BD
+BD --> Repositorio : fila o vacío
+deactivate BD
+
+Repositorio --> Servicio : Reserva | None
+deactivate Repositorio
+
+alt Reserva no encontrada
+    Servicio --> Controlador : raise HTTPException(404)
+    Controlador --> Cliente : 404 Not Found\n{"detail": "Reserva no encontrada"}
+else Reserva encontrada
+    Servicio --> Controlador : Reserva
+    deactivate Servicio
+    Controlador --> Cliente : 200 OK\nReservaResponseDTO (incluye Vuelo y Hotel)
+    deactivate Controlador
+end
+
+@enduml

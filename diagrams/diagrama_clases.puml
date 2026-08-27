@@ -1,0 +1,228 @@
+@startuml diagrama_clases_viajaya
+title Diagrama de Clases - VIAJAYA
+
+skinparam classAttributeIconSize 0
+skinparam linetype ortho
+
+package "Modelos (Entidades)" {
+    class Vuelo {
+        - numero_vuelo: str <<PK>>
+        - origen: str
+        - destino: str
+        - fecha_hora_salida: datetime
+        - fecha_hora_llegada: datetime
+        - capacidad: int
+        - estado: str
+    }
+
+    class Hotel {
+        - nombre: str <<PK>>
+        - direccion: str
+        - ciudad: str
+        - telefono: str
+        - correo: str
+        - categoria: str
+    }
+
+    class Reserva {
+        - codigo: str <<PK>>
+        - fecha_reserva: datetime
+        - fecha_inicio: date
+        - fecha_finalizacion: date
+        - numero_personas: int
+        - estado: str
+        - numero_vuelo: str <<FK>>
+        - nombre_hotel: str <<FK>>
+    }
+
+    Vuelo "1" -- "N" Reserva : incluye
+    Hotel "1" -- "N" Reserva : incluye
+}
+
+package "Repositorios" {
+    class VueloRepository {
+        + obtener_todos(): List<Vuelo>
+        + obtener_por_numero(numero_vuelo: str): Vuelo
+        + crear(dto: VueloCreateDTO): Vuelo
+        + actualizar(numero_vuelo: str, dto: VueloUpdateDTO): Vuelo
+    }
+
+    class HotelRepository {
+        + obtener_todos(): List<Hotel>
+        + obtener_por_nombre(nombre: str): Hotel
+        + crear(dto: HotelCreateDTO): Hotel
+        + actualizar(nombre: str, dto: HotelUpdateDTO): Hotel
+    }
+
+    class ReservaRepository {
+        + obtener_todas(): List<Reserva>
+        + obtener_por_codigo(codigo: str): Reserva
+        + obtener_por_hotel_en_rango(nombre_hotel, fecha_inicio, fecha_fin): List<Reserva>
+        + crear(dto: ReservaCreateDTO): Reserva
+        + actualizar(codigo: str, dto: ReservaUpdateDTO): Reserva
+    }
+
+    VueloRepository ..> Vuelo
+    HotelRepository ..> Hotel
+    ReservaRepository ..> Reserva
+}
+
+package "Patrón Strategy (Comportamiento)" {
+    interface DisponibilidadStrategy {
+        + esta_disponible(id: str, fecha_inicio: date, fecha_fin: date, num_personas: int): bool
+    }
+
+    class DisponibilidadVueloStrategy {
+        - vuelo_repository: VueloRepository
+        + esta_disponible(numero_vuelo, fecha_inicio, fecha_fin, num_personas): bool
+    }
+
+    class DisponibilidadHotelStrategy {
+        - reserva_repository: ReservaRepository
+        + esta_disponible(nombre_hotel, fecha_inicio, fecha_fin, num_personas): bool
+    }
+
+    DisponibilidadStrategy <|.. DisponibilidadVueloStrategy
+    DisponibilidadStrategy <|.. DisponibilidadHotelStrategy
+    DisponibilidadVueloStrategy --> VueloRepository
+    DisponibilidadHotelStrategy --> ReservaRepository
+}
+
+package "Patrón Adapter (Estructural)" {
+    interface NotificacionService {
+        + enviar(destinatario: str, asunto: str, mensaje: str): bool
+    }
+
+    class EmailProviderExterno {
+        + send_email(to_address, subject_line, html_body): dict
+    }
+
+    class SMSProviderExterno {
+        + dispatch_sms(phone_number, text): str
+    }
+
+    class EmailNotificacionAdapter {
+        - proveedor: EmailProviderExterno
+        + enviar(destinatario, asunto, mensaje): bool
+    }
+
+    class SMSNotificacionAdapter {
+        - proveedor: SMSProviderExterno
+        + enviar(destinatario, asunto, mensaje): bool
+    }
+
+    NotificacionService <|.. EmailNotificacionAdapter
+    NotificacionService <|.. SMSNotificacionAdapter
+    EmailNotificacionAdapter --> EmailProviderExterno
+    SMSNotificacionAdapter --> SMSProviderExterno
+}
+
+package "Patrón Singleton (Creacional)" {
+    class DatabaseConnection << Singleton >> {
+        - {static} _instance: DatabaseConnection
+        - engine
+        - SessionLocal
+        + {static} __new__(): DatabaseConnection
+        + get_session(): Session
+    }
+}
+
+package "Patrón Factory Method (Creacional)" {
+    abstract class ServicioFactory {
+        + {abstract} crear_servicio(db: Session)
+    }
+
+    class VueloServiceFactory {
+        + crear_servicio(db: Session): VueloService
+    }
+
+    class HotelServiceFactory {
+        + crear_servicio(db: Session): HotelService
+    }
+
+    class ReservaServiceFactory {
+        + crear_servicio(db: Session): ReservaService
+    }
+
+    ServicioFactory <|-- VueloServiceFactory
+    ServicioFactory <|-- HotelServiceFactory
+    ServicioFactory <|-- ReservaServiceFactory
+
+    VueloServiceFactory ..> VueloService : crea
+    HotelServiceFactory ..> HotelService : crea
+    ReservaServiceFactory ..> ReservaService : crea
+    ReservaServiceFactory ..> DisponibilidadVueloStrategy : crea
+    ReservaServiceFactory ..> DisponibilidadHotelStrategy : crea
+}
+
+package "Servicios" {
+    class VueloService {
+        - vuelo_repository: VueloRepository
+        + obtener_todos(): List<Vuelo>
+        + obtener_por_numero(numero_vuelo): Vuelo
+        + crear(dto): Vuelo
+        + actualizar(numero_vuelo, dto): Vuelo
+    }
+
+    class HotelService {
+        - hotel_repository: HotelRepository
+        + obtener_todos(): List<Hotel>
+        + obtener_por_nombre(nombre): Hotel
+        + crear(dto): Hotel
+        + actualizar(nombre, dto): Hotel
+    }
+
+    class ReservaService {
+        - vuelo_repository: VueloRepository
+        - hotel_repository: HotelRepository
+        - reserva_repository: ReservaRepository
+        - vuelo_strategy: DisponibilidadStrategy
+        - hotel_strategy: DisponibilidadStrategy
+        - notificador: NotificacionService
+        + obtener_todas(): List<Reserva>
+        + obtener_por_codigo(codigo): Reserva
+        + crear(dto: ReservaCreateDTO): Reserva
+        + actualizar(codigo, dto): Reserva
+    }
+
+    VueloService --> VueloRepository
+    HotelService --> HotelRepository
+    ReservaService --> VueloRepository
+    ReservaService --> HotelRepository
+    ReservaService --> ReservaRepository
+    ReservaService --> DisponibilidadStrategy : usa
+    ReservaService --> NotificacionService : usa
+}
+
+package "Controladores" {
+    class VueloController {
+        + obtener_todos()
+        + obtener_por_numero(numero_vuelo)
+        + crear(dto)
+        + actualizar(numero_vuelo, dto)
+    }
+
+    class HotelController {
+        + obtener_todos()
+        + obtener_por_nombre(nombre)
+        + crear(dto)
+        + actualizar(nombre, dto)
+    }
+
+    class ReservaController {
+        + obtener_todas()
+        + obtener_por_codigo(codigo)
+        + crear(dto)
+        + actualizar(codigo, dto)
+    }
+
+    VueloController ..> VueloServiceFactory : usa
+    HotelController ..> HotelServiceFactory : usa
+    ReservaController ..> ReservaServiceFactory : usa
+}
+
+VueloRepository ..> DatabaseConnection : usa sesión de
+HotelRepository ..> DatabaseConnection : usa sesión de
+ReservaRepository ..> DatabaseConnection : usa sesión de
+
+@enduml

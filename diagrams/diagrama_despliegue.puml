@@ -1,0 +1,57 @@
+@startuml diagrama_despliegue_viajaya
+title Diagrama de Despliegue - VIAJAYA
+
+skinparam node {
+    BackgroundColor<<cliente>> #E6F0FF
+    BackgroundColor<<servidor>> #FFF4E0
+    BackgroundColor<<bd>> #E9F7EC
+}
+
+node "Dispositivo del usuario" <<cliente>> {
+    component "Navegador / Cliente HTTP\n(Swagger UI, Postman, App móvil)" as Cliente
+}
+
+cloud "Railway" {
+    node "Contenedor de la API" <<servidor>> {
+        component "Uvicorn (ASGI Server)" as Uvicorn
+        component "Aplicación FastAPI\n(VIAJAYA)" as API
+
+        package "Capas de la aplicación" {
+            component "Controladores" as Controladores
+            component "Servicios\n(+ Strategy + Adapter)" as Servicios
+            component "Repositorios" as Repositorios
+        }
+
+        Uvicorn --> API
+        API --> Controladores
+        Controladores --> Servicios
+        Servicios --> Repositorios
+    }
+
+    node "Servicio administrado" <<bd>> {
+        database "PostgreSQL\n(viajesya_db)" as BD
+    }
+
+    Repositorios --> BD : psycopg\n(SQLAlchemy Engine - Singleton)
+}
+
+node "Proveedores externos" {
+    component "Servicio de correo\n(ej. SendGrid - simulado)" as Correo
+}
+
+Cliente --> Uvicorn : HTTPS\n(peticiones REST /vuelos, /hoteles, /reservas)
+Servicios --> Correo : Notificación de reserva\n(vía EmailNotificacionAdapter)
+
+note bottom of BD
+  Las migraciones del esquema se
+  gestionan con Alembic y se aplican
+  sobre esta misma base de datos.
+end note
+
+note right of Correo
+  Alternativa opcional: si se despliega
+  el enrutamiento en Vercel, este se
+  ubica delante de la API en Railway.
+end note
+
+@enduml
